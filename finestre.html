@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kharfi 97</title>
+    <style>
+        html, body {
+            background-color: black;
+        }
+
+        body {
+            font-family: sans-serif;
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* In OBS (browser source) lo sfondo diventa trasparente */
+        html.obs, html.obs body {
+            background-color: transparent !important;
+        }
+
+        .window {
+            position: absolute;
+            border: 2px solid #000080;
+            background-color: #f0f0f0;
+            box-shadow: 3px 3px 7px rgba(0, 0, 0, 0.5);
+            z-index: 1;
+            border-radius: 5px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            padding: 10px;
+            opacity: 1;
+            transition: transform 0.7s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+
+        .window.inactive {
+            background-color: #e0e0e0;
+            border-color: #808080;
+        }
+
+        .window.inactive .title-bar {
+            background-color: #808080;
+        }
+
+        .title-bar {
+            background-color: #000080;
+            color: white;
+            padding: 5px;
+            font-weight: bold;
+            cursor: grab;
+            border-radius: 3px 3px 0 0;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .window-content {
+            width: 100%;
+            height: calc(100% - 40px);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 10px;
+            overflow: hidden;
+        }
+
+        img, video {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 3px;
+            background-color: white;
+        }
+
+        .button-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: -5px;
+        }
+
+        button {
+            padding: 8px 15px;
+            background-color: #f0f0f0;
+            border: 1px solid #808080;
+            box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
+            cursor: pointer;
+            border-radius: 3px;
+            transition: background-color 0.2s ease;
+        }
+
+        button:hover {
+            background-color: #e0e0e0;
+        }
+
+        button:active {
+            background-color: #d0d0d0;
+            box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.3);
+        }
+
+        .resize-handle {
+            position: absolute;
+            background-color: #808080;
+            opacity: 0;
+            transition: opacity 0.2s ease-in-out;
+        }
+
+        .window:hover .resize-handle {
+            opacity: 0.5;
+        }
+
+        .resize-handle:hover {
+            opacity: 0.8;
+        }
+
+        .resize-handle.n, .resize-handle.s {
+            left: 0;
+            right: 0;
+            height: 5px;
+            cursor: ns-resize;
+        }
+
+        .resize-handle.e, .resize-handle.w {
+            top: 0;
+            bottom: 0;
+            width: 5px;
+            cursor: ew-resize;
+        }
+
+        .resize-handle.nw, .resize-handle.se {
+            width: 10px;
+            height: 10px;
+            cursor: nwse-resize;
+            border-radius: 50%;
+        }
+
+        .resize-handle.ne, .resize-handle.sw {
+            width: 10px;
+            height: 10px;
+            cursor: nesw-resize;
+            border-radius: 50%;
+        }
+
+        .resize-handle.n { top: -2px; }
+        .resize-handle.s { bottom: -2px; }
+        .resize-handle.e { right: -2px; }
+        .resize-handle.w { left: -2px; }
+        .resize-handle.nw { top: -5px; left: -5px; }
+        .resize-handle.ne { top: -5px; right: -5px; }
+        .resize-handle.sw { bottom: -5px; left: -5px; }
+        .resize-handle.se { bottom: -5px; right: -5px; }
+
+        @keyframes popup {
+            0% { transform: scale(0.5); opacity: 0; }
+            60% { transform: scale(1.1); opacity: 1; }
+            80% { transform: scale(0.9); }
+            100% { transform: scale(1); }
+        }
+
+        .window.popping {
+            animation: popup 0.3s ease-out;
+        }
+
+        @keyframes fallAndBounce {
+            0% { transform: translateY(0) rotate(0deg); }
+            70% { transform: translateY(${window.innerHeight * 0.9}px) rotate(${Math.random() * 360 - 180}deg); }
+            90% { transform: translateY(${window.innerHeight * 0.95}px) rotate(${Math.random() * 360 - 180}deg); }
+            100% { transform: translateY(${window.innerHeight}px) rotate(${Math.random() * 360 - 180}deg); }
+        }
+
+        .window.falling {
+            animation: fallAndBounce 0.7s ease-in;
+        }
+    </style>
+  </head>
+  <body>
+
+  <script>
+      let lastWindow = null;
+      let activeWindow = null;
+      let zIndexCounter = 2;
+      let resizingWindow = null;
+      let currentResizeHandle = null;
+      let startX, startY, startWidth, startHeight, startLeft, startTop;
+      let allWindows = [];
+      let webcamActive = false;
+      let gifCounter = 0;
+
+      // OBS inietta window.obsstudio nelle browser source: lì lo sfondo è trasparente
+      if (window.obsstudio) {
+          document.documentElement.classList.add('obs');
+      }
+
+      // Il browser sincronizza tutte le GIF con lo stesso URL.
+      // Un URL diverso per ogni finestra (?w=N) le rende indipendenti:
+      // ognuna parte dal primo frame nel momento in cui viene caricata.
+      // delayMax > 0 aggiunge un ritardo casuale (utile quando più finestre
+      // vengono create nello stesso istante, es. tornando dalla webcam).
+      function createGif(delayMax = 0) {
+          const img = document.createElement('img');
+          img.alt = 'GIF';
+          const src = `kharfi.gif?w=${gifCounter++}`;
+          if (delayMax > 0) {
+              setTimeout(() => { img.src = src; }, Math.random() * delayMax);
+          } else {
+              img.src = src;
+          }
+          return img;
+      }
+
+      async function startWebcam(videoElement) {
+          try {
+              const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+              videoElement.srcObject = stream;
+              webcamActive = true;
+          } catch (error) {
+              console.error("Errore nell'accesso alla webcam:", error);
+              webcamActive = false;
+          }
+      }
+
+      function createWindow() {
+          const newWindow = document.createElement('div');
+          newWindow.classList.add('window', 'popping');
+          newWindow.style.zIndex = zIndexCounter++;
+          newWindow.style.width = '130px';
+          newWindow.style.height = '160px';
+
+          const titleBar = document.createElement('div');
+          titleBar.classList.add('title-bar');
+
+          // Crea l'elemento orologio
+          const timeElement = document.createElement('span');
+
+          function updateTime() {
+              const now = new Date();
+              const hours = now.getHours();
+              const minutes = now.getMinutes().toString().padStart(2, '0');
+              const seconds = now.getSeconds().toString().padStart(2, '0');
+              timeElement.textContent = `Kharfi ${hours}:${minutes}:${seconds}`;
+          }
+
+          updateTime();
+          setInterval(updateTime, 1000);
+
+          titleBar.appendChild(timeElement);
+          newWindow.appendChild(titleBar);
+
+          const content = document.createElement('div');
+          content.classList.add('window-content');
+
+          let mediaElement;
+          if (webcamActive) {
+              mediaElement = document.createElement('video');
+              mediaElement.autoplay = true;
+              startWebcam(mediaElement);
+          } else {
+              mediaElement = createGif();
+          }
+          content.appendChild(mediaElement);
+
+          const buttonContainer = document.createElement('div');
+          buttonContainer.classList.add('button-container');
+
+          const okButton = document.createElement('button');
+          okButton.textContent = 'OK';
+          okButton.addEventListener('click', () => {
+              createWindow();
+          });
+          buttonContainer.appendChild(okButton);
+
+          newWindow.appendChild(content);
+          newWindow.appendChild(buttonContainer);
+
+          const handles = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
+          handles.forEach(handle => {
+              const handleElement = document.createElement('div');
+              handleElement.classList.add('resize-handle', handle);
+              handleElement.addEventListener('mousedown', startResize);
+              newWindow.appendChild(handleElement);
+          });
+
+          const maxX = window.innerWidth - 200;
+          const maxY = window.innerHeight - 100;
+          const randomX = Math.floor(Math.random() * maxX);
+          const randomY = Math.floor(Math.random() * maxY);
+          newWindow.style.left = `${randomX}px`;
+          newWindow.style.top = `${randomY}px`;
+
+          document.body.appendChild(newWindow);
+
+          setActiveWindow(newWindow);
+          lastWindow = newWindow;
+          allWindows.push(newWindow);
+
+          let offsetX, offsetY, isDragging = false;
+          titleBar.addEventListener('mousedown', (e) => {
+              setActiveWindow(newWindow);
+              isDragging = true;
+              offsetX = e.clientX - newWindow.getBoundingClientRect().left;
+              offsetY = e.clientY - newWindow.getBoundingClientRect().top;
+              newWindow.style.cursor = 'grabbing';
+          });
+
+          titleBar.addEventListener('mouseup', () => {
+              isDragging = false;
+              newWindow.style.cursor = 'grab';
+          });
+
+          document.addEventListener('mousemove', (e) => {
+              if (!isDragging) return;
+              newWindow.style.left = `${e.clientX - offsetX}px`;
+              newWindow.style.top = `${e.clientY - offsetY}px`;
+          });
+
+          setTimeout(() => {
+              newWindow.classList.remove('popping');
+          }, 300);
+      }
+
+      function closeAllWindows() {
+          allWindows.forEach(win => {
+              win.classList.add('falling');
+          });
+
+          setTimeout(() => {
+              allWindows.forEach(win => win.remove());
+              allWindows = [];
+              setTimeout(createWindow, 500);
+          }, 700);
+      }
+
+      function setActiveWindow(windowElement) {
+          if (activeWindow && activeWindow !== windowElement) {
+              activeWindow.classList.add('inactive');
+          }
+          activeWindow = windowElement;
+          activeWindow.classList.remove('inactive');
+          activeWindow.style.zIndex = zIndexCounter++;
+      }
+
+      function startResize(e) {
+          resizingWindow = this.parentNode;
+          currentResizeHandle = this;
+          startX = e.clientX;
+          startY = e.clientY;
+          startWidth = resizingWindow.offsetWidth;
+          startHeight = resizingWindow.offsetHeight;
+          startLeft = resizingWindow.offsetLeft;
+          startTop = resizingWindow.offsetTop;
+          document.addEventListener('mousemove', performResize);
+          document.addEventListener('mouseup', stopResize);
+      }
+
+      function performResize(e) {
+          if (!resizingWindow) return;
+          const deltaX = e.clientX - startX;
+          const deltaY = e.clientY - startY;
+
+          const handleClass = currentResizeHandle.classList[1];
+
+          switch (handleClass) {
+              case 'n':
+                  resizingWindow.style.top = `${startTop + deltaY}px`;
+                  resizingWindow.style.height = `${startHeight - deltaY}px`;
+                  break;
+              case 's':
+                  resizingWindow.style.height = `${startHeight + deltaY}px`;
+                  break;
+              case 'e':
+                  resizingWindow.style.width = `${startWidth + deltaX}px`;
+                  break;
+              case 'w':
+                  resizingWindow.style.left = `${startLeft + deltaX}px`;
+                  resizingWindow.style.width = `${startWidth - deltaX}px`;
+                  break;
+              case 'nw':
+                  resizingWindow.style.top = `${startTop + deltaY}px`;
+                  resizingWindow.style.left = `${startLeft + deltaX}px`;
+                  resizingWindow.style.width = `${startWidth - deltaX}px`;
+                  resizingWindow.style.height = `${startHeight - deltaY}px`;
+                  break;
+              case 'ne':
+                  resizingWindow.style.top = `${startTop + deltaY}px`;
+                  resizingWindow.style.width = `${startWidth + deltaX}px`;
+                  resizingWindow.style.height = `${startHeight - deltaY}px`;
+                  break;
+              case 'sw':
+                  resizingWindow.style.left = `${startLeft + deltaX}px`;
+                  resizingWindow.style.width = `${startWidth - deltaX}px`;
+                  resizingWindow.style.height = `${startHeight + deltaY}px`;
+                  break;
+              case 'se':
+                  resizingWindow.style.width = `${startWidth + deltaX}px`;
+                  resizingWindow.style.height = `${startHeight + deltaY}px`;
+                  break;
+          }
+      }
+
+      function stopResize() {
+          resizingWindow = null;
+          currentResizeHandle = null;
+          document.removeEventListener('mousemove', performResize);
+          document.removeEventListener('mouseup', stopResize);
+      }
+
+      document.addEventListener('keypress', (e) => {
+          if (e.key === '1') {
+              webcamActive = !webcamActive;
+              allWindows.forEach(win => {
+                  const content = win.querySelector('.window-content');
+                  content.innerHTML = '';
+                  let mediaElement;
+                  if (webcamActive) {
+                      mediaElement = document.createElement('video');
+                      mediaElement.autoplay = true;
+                      startWebcam(mediaElement);
+                  } else {
+                      mediaElement = createGif(1500);
+                  }
+                  content.appendChild(mediaElement);
+              });
+          }
+      });
+
+      window.onload = createWindow;
+  </script>
+
+  </body>
+  </html>
